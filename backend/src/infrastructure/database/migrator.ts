@@ -1,7 +1,8 @@
 import { DatabaseClient } from '../../application/ports/database';
 import { Migration, migration001InitialSchema } from './migrations/001_initial_schema';
+import { migration002HardeningConstraints } from './migrations/002_hardening_constraints';
 
-const MIGRATIONS: Migration[] = [migration001InitialSchema];
+const MIGRATIONS: Migration[] = [migration001InitialSchema, migration002HardeningConstraints];
 
 export async function runMigrations(db: DatabaseClient): Promise<string[]> {
   await db.execute(`

@@ -20,10 +20,32 @@ function toSqliteParams(params: unknown[]): SQLInputValue[] {
   });
 }
 
+class SqliteTxSession implements DbSession {
+  public readonly dialect = 'sqlite' as const;
+
+  constructor(private readonly db: DatabaseSync) {}
+
+  async query<T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<QueryResult<T>> {
+    const stmt = this.db.prepare(sql);
+    const rows = stmt.all(...toSqliteParams(params)) as unknown as T[];
+    return { rows, rowCount: rows.length };
+  }
+
+  async execute(sql: string, params: unknown[] = []): Promise<{ rowCount: number }> {
+    const stmt = this.db.prepare(sql);
+    const res = stmt.run(...toSqliteParams(params));
+    return { rowCount: Number(res.changes) };
+  }
+}
+
 export class SqliteDatabase implements DatabaseClient {
   public readonly dialect = 'sqlite' as const;
   private readonly db: DatabaseSync;
-  private inTransaction = false;
+  // Serializes top-level write transactions so concurrent async handlers never interleave BEGIN/COMMIT
+  private txTail: Promise<void> = Promise.resolve();
 
   constructor(filePath: string) {
     if (filePath !== ':memory:') {
@@ -54,21 +76,26 @@ export class SqliteDatabase implements DatabaseClient {
   }
 
   async transaction<T>(fn: (tx: DbSession) => Promise<T>): Promise<T> {
-    if (this.inTransaction) {
-      // Nested calls reuse the active transaction boundary
-      return fn(this);
-    }
-    this.inTransaction = true;
-    this.db.exec('BEGIN IMMEDIATE;');
+    let release!: () => void;
+    const prev = this.txTail;
+    this.txTail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    await prev;
     try {
-      const result = await fn(this);
-      this.db.exec('COMMIT;');
-      return result;
-    } catch (error) {
-      this.db.exec('ROLLBACK;');
-      throw error;
+      this.db.exec('BEGIN IMMEDIATE;');
+      try {
+        const txSession = new SqliteTxSession(this.db);
+        const result = await fn(txSession);
+        this.db.exec('COMMIT;');
+        return result;
+      } catch (error) {
+        this.db.exec('ROLLBACK;');
+        throw error;
+      }
     } finally {
-      this.inTransaction = false;
+      release();
     }
   }
 
@@ -77,6 +104,7 @@ export class SqliteDatabase implements DatabaseClient {
   }
 
   async close(): Promise<void> {
+    await this.txTail;
     this.db.close();
   }
 }
