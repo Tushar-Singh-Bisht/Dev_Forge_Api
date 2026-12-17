@@ -1,0 +1,7 @@
+# Engineering Trade-offs — DevForge
+
+1. **Modular Monolith vs. Microservices:** Chose a Modular Monolith because Diary, XP Ledger, Streaks, and Goals share ACID transaction boundaries. Extracting Analytics or Notifications later is straightforward via existing repository/service ports.
+2. **Dual SQLite (`node:sqlite`) + PostgreSQL (`pg`) Dialect Adapter vs. Single-Engine ORM:** Writing portable SQL behind `DatabaseClient` removes native C++ build friction on Windows/Node 26 and enables zero-dependency `:memory:` integration tests while still targeting PostgreSQL in Docker/production. Trade-off: avoids Postgres-specific operators (like `ILIKE` or `JSONB` operators) in shared queries, using portable `LOWER(...) LIKE ?` and JSON text columns instead.
+3. **Immutable `xp_ledger` + Recomputation vs. Mutable Counters:** Slightly more DB work per mutation (`SUM(delta_xp)` + distinct `activity_date` scan), in exchange for mathematically guaranteed consistency across edits, backdates, and soft deletes.
+4. **In-Memory Rate Limiter vs. Mandatory Redis:** Keeps local and small-scale deployments simple (`zero external cache dependency`) while isolating rate-limiting behind middleware so Redis can replace it at multi-instance scale.
+5. **Offset Pagination vs. Cursor Pagination:** Offset pagination (`page`, `limit`, `totalPages`) provides direct page jumping in the Diary UI. At very deep offsets (`> 100k` entries per user), keyset/cursor pagination on `(activity_date, id)` can be added cleanly.

@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-devforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devforge_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-devforge}
+    volumes:
+      - devforge_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-devforge} -d ${POSTGRES_DB:-devforge}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      LOG_LEVEL: info
+      DB_CLIENT: postgres
+      DATABASE_URL: postgres://${POSTGRES_USER:-devforge}:${POSTGRES_PASSWORD:-devforge_secret}@postgres:5432/${POSTGRES_DB:-devforge}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change_this_to_a_64_char_random_production_secret_value_now}
+      JWT_ACCESS_TTL_SECONDS: 900
+      REFRESH_TOKEN_TTL_DAYS: 7
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+    ports:
+      - '4000:4000'
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - '8080:8080'
+
+volumes:
+  devforge_pg_data:

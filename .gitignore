@@ -1,2 +1,28 @@
+# Dependencies
 node_modules/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Build outputs
+dist/
+build/
+coverage/
+
+# Databases & local data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+data/
+
+# Logs
 *.log
+logs/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
